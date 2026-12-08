@@ -46,7 +46,7 @@ env:
 jobs:
   readiness-check:
     if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.base_url != '') || (github.event_name != 'workflow_dispatch' && vars.PRODUCTION_BASE_URL != '')) && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       launch_decision: ${{ steps.certify_readiness.outputs.launch_decision }}
     steps:
@@ -105,7 +105,7 @@ jobs:
 
   backend-health:
     if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.backend_health_url != '') || (github.event_name != 'workflow_dispatch' && vars.BACKEND_HEALTH_URL != '')) && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: readiness-check
     steps:
       - name: Verify backend worker and cleanup health
@@ -149,7 +149,7 @@ jobs:
 
   preview-smoke:
     if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.base_url != '') || (github.event_name != 'workflow_dispatch' && vars.PRODUCTION_BASE_URL != '')) && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs:
       - readiness-check
       - backend-health
@@ -180,7 +180,7 @@ jobs:
             frontend/test-results
 
   launch-summary:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs:
       - readiness-check
       - backend-health

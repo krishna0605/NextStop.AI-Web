@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase-server", () => ({
 describe("GET /auth/callback", () => {
   afterEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("redirects provider failures back to the Notion dashboard with provider details", async () => {
@@ -29,6 +30,12 @@ describe("GET /auth/callback", () => {
   });
 
   it("ignores forwarded host when completing auth redirects", async () => {
+    // Redirects go to the configured app origin, so pin it instead of
+    // inheriting whatever APP_URL the CI job or shell happens to set.
+    vi.stubEnv("APP_URL", "https://nextstop.ai");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    vi.stubEnv("PRODUCTION_BASE_URL", "");
     vi.mocked(createClient).mockResolvedValueOnce({
       auth: {
         exchangeCodeForSession: vi.fn(async () => ({

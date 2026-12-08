@@ -22,7 +22,7 @@ env:
 jobs:
   production-canary:
     if: ${{ (github.event_name == 'workflow_dispatch' && (inputs.base_url != '' || vars.PRODUCTION_BASE_URL != '')) || (github.event_name != 'workflow_dispatch' && vars.PRODUCTION_BASE_URL != '') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
