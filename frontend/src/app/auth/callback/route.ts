@@ -6,6 +6,46 @@ import { NextResponse } from "next/server";
 
 type OAuthProvider = "google" | "notion";
 
+const AUTH_REDIRECT_ORIGIN_ENV_KEYS = [
+  "APP_URL",
+  "NEXT_PUBLIC_APP_URL",
+  "NEXT_PUBLIC_SITE_URL",
+  "PRODUCTION_BASE_URL",
+];
+
+function normalizeConfiguredRedirectOrigin(value: string | undefined | null) {
+  const trimmed = value?.trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  try {
+    const url = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? normalizeAuthOrigin(url.origin)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function getAuthRedirectOrigin(fallbackOrigin: string) {
+  if (process.env.NODE_ENV === "development") {
+    return fallbackOrigin;
+  }
+
+  for (const key of AUTH_REDIRECT_ORIGIN_ENV_KEYS) {
+    const origin = normalizeConfiguredRedirectOrigin(process.env[key]);
+
+    if (origin) {
+      return origin;
+    }
+  }
+
+  return fallbackOrigin;
+}
+
 function buildProviderErrorRedirect(
   origin: string,
   intent: string | null,
@@ -114,13 +154,14 @@ async function syncIntegrationFromCallback(
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const authOrigin = normalizeAuthOrigin(origin);
+  const redirectOrigin = getAuthRedirectOrigin(authOrigin);
   const code = searchParams.get("code");
   const next = sanitizeNextPath(searchParams.get("next"), "/app-entry");
   const intent = searchParams.get("intent");
   const providerError = searchParams.get("error");
 
   if (providerError) {
-    return NextResponse.redirect(buildProviderErrorRedirect(authOrigin, intent, next, searchParams));
+    return NextResponse.redirect(buildProviderErrorRedirect(redirectOrigin, intent, next, searchParams));
   }
 
   if (code) {
@@ -143,8 +184,6 @@ export async function GET(request: Request) {
         }
       }
 
-      const forwardedHost = request.headers.get("x-forwarded-host");
-      const isLocalEnv = process.env.NODE_ENV === "development";
       const redirectTarget =
         integrationProvider === "google"
           ? "/dashboard/google?connected=1"
@@ -152,16 +191,10 @@ export async function GET(request: Request) {
             ? "/dashboard/notion?connected=1"
             : next;
 
-      if (isLocalEnv) {
-        return NextResponse.redirect(`${authOrigin}${redirectTarget}`);
-      } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${redirectTarget}`);
-      } else {
-        return NextResponse.redirect(`${authOrigin}${redirectTarget}`);
-      }
+      return NextResponse.redirect(`${redirectOrigin}${redirectTarget}`);
     }
   }
 
   // If no code or error, redirect to login with error message
-  return NextResponse.redirect(`${authOrigin}/login?error=auth_callback_error`);
+  return NextResponse.redirect(`${redirectOrigin}/login?error=auth_callback_error`);
 }

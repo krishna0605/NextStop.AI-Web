@@ -82,7 +82,7 @@ describe("trusted mutation origin guard", () => {
     );
   });
 
-  it("allows missing Origin and Referer for non-browser service callers", () => {
+  it("rejects missing Origin and Referer for mutation requests", () => {
     const result = validateTrustedMutationOrigin(
       new Request("https://nextstop.ai/api/workspace/meetings/start", {
         method: "POST",
@@ -91,7 +91,7 @@ describe("trusted mutation origin guard", () => {
 
     expect(result).toEqual(
       expect.objectContaining({
-        trusted: true,
+        trusted: false,
         reason: "missing-origin",
         receivedOrigin: null,
       })

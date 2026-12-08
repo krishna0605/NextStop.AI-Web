@@ -191,7 +191,9 @@ export function getRuntimeReadiness() {
   const transcriptStorageMode = getTranscriptStorageMode();
   const transcriptDownloadsEnabled = isTranscriptDownloadEnabled();
   const aiPipelineMode = getAiPipelineMode();
-  const aiCoreConfigured = Boolean(getAiCoreApiUrl() && getAiCoreSharedSecret());
+  const aiCoreApiUrlConfigured = Boolean(getAiCoreApiUrl());
+  const aiCoreSharedSecretConfigured = Boolean(getAiCoreSharedSecret());
+  const aiCoreConfigured = aiCoreApiUrlConfigured && aiCoreSharedSecretConfigured;
   const backendApiConfigured = Boolean(getBackendApiUrl());
   const huggingFaceConfigured = getHuggingFaceConfigured();
   const aiInlineFallbackAllowed = getAiInlineFallbackAllowed();
@@ -206,7 +208,13 @@ export function getRuntimeReadiness() {
     deepgramConfigured: Boolean(readEnv("DEEPGRAM_API_KEY")),
     openAiConfigured: Boolean(readEnv("OPENAI_API_KEY")),
     aiPipelineMode,
+    aiCoreApiUrlConfigured,
+    aiCoreSharedSecretConfigured,
     aiCoreConfigured,
+    aiCoreMissing: {
+      apiUrl: !aiCoreApiUrlConfigured,
+      sharedSecret: !aiCoreSharedSecretConfigured,
+    },
     aiInlineFallbackAllowed,
     backendApiConfigured,
     huggingFaceConfigured,
@@ -274,8 +282,14 @@ export function getMissingEnvSummary() {
     missing.push("SUPABASE_SERVICE_ROLE_KEY");
   }
 
-  if (readiness.aiPipelineMode === "railway_remote" && !readiness.aiCoreConfigured) {
-    missing.push("AI_CORE_API_URL / AI_CORE_SHARED_SECRET");
+  if (readiness.aiPipelineMode === "railway_remote") {
+    if (!readiness.aiCoreApiUrlConfigured) {
+      missing.push("AI_CORE_API_URL");
+    }
+
+    if (!readiness.aiCoreSharedSecretConfigured) {
+      missing.push("AI_CORE_SHARED_SECRET");
+    }
   }
 
   if (!readiness.notionOauthConfigured) {
@@ -307,10 +321,14 @@ export async function loadAiCoreHealthSnapshot() {
       payload,
     };
   } catch (error) {
+    console.warn("[readiness] Unable to reach AI core health endpoint", {
+      message: error instanceof Error ? error.message : "unknown error",
+    });
+
     return {
       ok: false,
       payload: {
-        error: error instanceof Error ? error.message : "Unable to reach AI core health endpoint.",
+        error: "Unable to reach AI core health endpoint.",
       },
     };
   }

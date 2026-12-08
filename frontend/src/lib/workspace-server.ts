@@ -762,43 +762,32 @@ async function queryLibraryMeetings(
   userId: string,
   args: { query: string; cursor: string | null; limit: number }
 ) {
-  try {
-    let builder = client
-      .from("web_meetings")
-      .select(
-        "id,user_id,title,source_type,status,google_event_id,session_metadata,cancel_requested_at,canceled_at,current_capture_session_id,ended_at,origin_platform,transcript_storage,created_at"
-      )
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(args.limit + 1);
+  let builder = client
+    .from("web_meetings")
+    .select(
+      "id,user_id,title,source_type,status,google_event_id,session_metadata,ended_at,origin_platform,transcript_storage,created_at"
+    )
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(args.limit + 1);
 
-    if (args.query) {
-      const escaped = args.query.replace(/[%_,]/g, " ");
-      builder = builder.ilike("title", `%${escaped}%`);
-    }
+  if (args.query) {
+    const escaped = args.query.replace(/[%_,]/g, " ");
+    builder = builder.ilike("title", `%${escaped}%`);
+  }
 
-    const decodedCursor = decodeLibraryCursor(args.cursor);
-    if (decodedCursor) {
-      builder = builder.or(
-        `created_at.lt.${decodedCursor.createdAt},and(created_at.eq.${decodedCursor.createdAt},id.lt.${decodedCursor.meetingId})`
-      );
-    }
+  const decodedCursor = decodeLibraryCursor(args.cursor);
+  if (decodedCursor) {
+    builder = builder.or(
+      `created_at.lt.${decodedCursor.createdAt},and(created_at.eq.${decodedCursor.createdAt},id.lt.${decodedCursor.meetingId})`
+    );
+  }
 
-    const { data, error } = await builder;
-
-    if (error) {
-      throw error;
-    }
-
-    return (data as WebMeetingRecord[] | null) ?? [];
-  } catch (error) {
-    if (isWorkspaceSchemaError(error)) {
-      logWorkspaceFallback("queryLibraryMeetings", error);
-      return [];
-    }
-
+  const { data, error } = await builder;
+  if (error) {
     throw error;
   }
+  return (data as WebMeetingRecord[] | null) ?? [];
 }
 
 export async function loadLibraryPageData(

@@ -116,7 +116,7 @@ export function validateTrustedMutationOrigin(
 
   if (!request.headers.get("origin") && !request.headers.get("referer")) {
     return {
-      trusted: true,
+      trusted: false,
       reason: "missing-origin",
       receivedOrigin: null,
       trustedOrigins,

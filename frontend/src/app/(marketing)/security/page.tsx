@@ -1,5 +1,15 @@
+import type { Metadata } from "next";
+
 import { Footer } from "@/components/Footer";
+import { buildSeoMetadata } from "@/lib/seo";
 import { CloudOff, FileText, Lock, RefreshCcw, Server, ShieldCheck, Trash2 } from "lucide-react";
+
+export const metadata: Metadata = buildSeoMetadata({
+  title: "Security",
+  description:
+    "Review the NextStop.ai security model for meeting capture, server-side AI credentials, retention, exports, and workspace integrations.",
+  path: "/security",
+});
 
 const layers = [
   {

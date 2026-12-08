@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { queueMeetingProcessing } from "@/lib/ai-pipeline";
+import { internalServerErrorResponse } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase-admin";
 import { createClient } from "@/lib/supabase-server";
@@ -83,22 +84,10 @@ export async function POST(
 
     return NextResponse.json(payload);
   } catch (error) {
-    if (error instanceof Error) {
-      console.error("[workspace] Failed to queue meeting processing", {
-        message: error.message,
-        stack: error.stack,
-      });
-
-      return NextResponse.json(
-        { error: error.message || "Unable to queue AI processing for this meeting." },
-        { status: 500 }
-      );
-    }
-
-    console.error("[workspace] Failed to queue meeting processing", error);
-    return NextResponse.json(
-      { error: "Unable to queue AI processing for this meeting." },
-      { status: 500 }
+    return internalServerErrorResponse(
+      "Unable to queue AI processing for this meeting.",
+      error,
+      "[workspace] Failed to queue meeting processing"
     );
   }
 }

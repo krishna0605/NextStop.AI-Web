@@ -68,6 +68,15 @@ describe("GET /api/health/readiness", () => {
     );
     expect(payload.launchDecision).toBe("blocked");
     expect(Array.isArray(payload.blockingFailures)).toBe(true);
+    expect(Array.isArray(payload.serviceChecks)).toBe(true);
+    expect(payload.credentialBlockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Supabase admin", ownerActionRequired: true }),
+        expect.objectContaining({ name: "Notion workspace broker", ownerActionRequired: true }),
+        expect.objectContaining({ name: "Razorpay", ownerActionRequired: true }),
+      ])
+    );
+    expect(payload.codeBlockers).toEqual([]);
     expect(Array.isArray(payload.warnings)).toBe(true);
     expect(payload.hostedVerification).toBeNull();
     expect(payload.launchCertification).toBeNull();
@@ -111,6 +120,64 @@ describe("GET /api/health/readiness", () => {
         expect.objectContaining({ name: "Hosted verification", status: "fail" }),
         expect.objectContaining({ name: "Launch certification", status: "fail" }),
         expect.objectContaining({ name: "Production observability", status: "fail" }),
+      ])
+    );
+    expect(payload.releaseEvidenceBlockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Hosted verification" }),
+        expect.objectContaining({ name: "Launch certification" }),
+        expect.objectContaining({ name: "Production observability" }),
+      ])
+    );
+  });
+
+  it("reports missing AI core config as owner credential blockers", async () => {
+    stubCompleteServiceEnv("development");
+    vi.stubEnv("AI_CORE_API_URL", "");
+    vi.stubEnv("AI_CORE_SHARED_SECRET", "");
+
+    const response = await GET();
+    const payload = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(payload.serviceChecks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "AI worker",
+          status: "fail",
+          category: "owner_credentials",
+          ownerActionRequired: true,
+        }),
+      ])
+    );
+    expect(payload.credentialBlockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "AI worker",
+          detail: expect.stringContaining("AI_CORE_API_URL and AI_CORE_SHARED_SECRET"),
+        }),
+      ])
+    );
+  });
+
+  it("reports unhealthy AI core health as a deployment blocker", async () => {
+    stubCompleteServiceEnv("development");
+    stubAiCoreHealth({
+      workerReady: false,
+      directExecution: true,
+      workerStale: false,
+    });
+
+    const response = await GET();
+    const payload = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(payload.deploymentBlockers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "AI worker",
+          detail: "AI core worker is not ready.",
+        }),
       ])
     );
   });

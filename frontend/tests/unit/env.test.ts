@@ -78,4 +78,23 @@ describe("env readiness", () => {
     expect(missing).toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(missing).toContain("NOTION_CLIENT_ID / NOTION_CLIENT_SECRET / NOTION_OAUTH_STATE_SECRET");
   });
+
+  it("reports AI core URL and shared secret separately in remote mode", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AI_PIPELINE_MODE", "railway_remote");
+    vi.stubEnv("AI_CORE_API_URL", "");
+    vi.stubEnv("AI_CORE_SHARED_SECRET", "");
+
+    const readiness = getRuntimeReadiness();
+    const missing = getMissingEnvSummary();
+
+    expect(readiness.aiCoreApiUrlConfigured).toBe(false);
+    expect(readiness.aiCoreSharedSecretConfigured).toBe(false);
+    expect(readiness.aiCoreMissing).toEqual({
+      apiUrl: true,
+      sharedSecret: true,
+    });
+    expect(missing).toContain("AI_CORE_API_URL");
+    expect(missing).toContain("AI_CORE_SHARED_SECRET");
+  });
 });

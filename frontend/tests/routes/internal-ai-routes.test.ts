@@ -61,11 +61,14 @@ describe("internal AI execution routes", () => {
   });
 
   it("returns safe errors when regeneration execution fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.mocked(executeRegenerationJob).mockRejectedValueOnce(new Error("job missing"));
 
     const response = await regenerate(request({ jobId: "job_456" }));
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "job missing" });
+    expect(await response.json()).toEqual({
+      error: "Unable to execute the regeneration job.",
+    });
   });
 });

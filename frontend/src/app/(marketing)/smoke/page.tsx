@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { GoogleWorkspace } from "@/components/workspace/GoogleWorkspace";
@@ -22,8 +23,16 @@ import {
   smokeTranscriptDisabled,
   smokeWorkspaceOverview,
 } from "@/test-support/workspace-fixtures";
+import { buildSeoMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = buildSeoMetadata({
+  title: "Smoke Harness",
+  description: "Private NextStop.ai validation harness.",
+  path: "/smoke",
+  noIndex: true,
+});
 
 export default function SmokePage() {
   if (process.env.ENABLE_SMOKE_ROUTES !== "true" && process.env.NODE_ENV !== "test") {

@@ -1,5 +1,15 @@
+import type { Metadata } from "next";
+
 import { Footer } from "@/components/Footer";
+import { buildSeoMetadata } from "@/lib/seo";
 import { Shield, Eye, Boxes } from "lucide-react";
+
+export const metadata: Metadata = buildSeoMetadata({
+  title: "About",
+  description:
+    "Learn why NextStop.ai is built for privacy-aware teams that need reliable meeting summaries, decisions, tasks, and workspace follow-up.",
+  path: "/about",
+});
 
 const values = [
   {

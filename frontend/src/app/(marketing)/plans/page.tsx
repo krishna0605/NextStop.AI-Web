@@ -1,10 +1,19 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { BillingPlans } from "@/components/BillingPlans";
 import type { AccessState, PlanCode } from "@/lib/billing";
 import { resolveAccessContext } from "@/lib/billing-server";
 import { sanitizeNextPath } from "@/lib/billing";
+import { buildSeoMetadata } from "@/lib/seo";
 import { createClient } from "@/lib/supabase-server";
+
+export const metadata: Metadata = buildSeoMetadata({
+  title: "Account Plans",
+  description: "Private NextStop.ai plan selection and billing access.",
+  path: "/plans",
+  noIndex: true,
+});
 
 export default async function PlansPage({
   searchParams,

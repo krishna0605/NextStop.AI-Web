@@ -107,6 +107,18 @@ const policies: Record<SecurityPolicyName, PolicyConfig> = {
 
 let redisClient: Redis | null = null;
 
+function isProductionRuntime() {
+  return process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+}
+
+function degradedRateLimitResult(policyName: SecurityPolicyName) {
+  return {
+    allowed: !isProductionRuntime(),
+    retryAfterSeconds: isProductionRuntime() ? 60 : null,
+    policyName,
+  } satisfies RateLimitResult;
+}
+
 function getRedisClient() {
   const redisUrl = process.env.REDIS_URL?.trim();
 
@@ -256,11 +268,7 @@ export async function enforceRateLimit(args: {
     const redis = await getConnectedRedis();
 
     if (!redis) {
-      return {
-        allowed: true,
-        retryAfterSeconds: null,
-        policyName: args.policyName,
-      } satisfies RateLimitResult;
+      return degradedRateLimitResult(args.policyName);
     }
 
     const key = buildRateLimitKey(args);
@@ -290,15 +298,12 @@ export async function enforceRateLimit(args: {
       policyName: args.policyName,
     } satisfies RateLimitResult;
   } catch (error) {
-    console.warn("[security-controls] Rate limiting degraded open", {
+    console.warn("[security-controls] Rate limiting degraded", {
       policyName: args.policyName,
+      productionRuntime: isProductionRuntime(),
       message: error instanceof Error ? error.message : "unknown error",
     });
 
-    return {
-      allowed: true,
-      retryAfterSeconds: null,
-      policyName: args.policyName,
-    } satisfies RateLimitResult;
+    return degradedRateLimitResult(args.policyName);
   }
 }

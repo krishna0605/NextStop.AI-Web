@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 
 import { Footer } from "@/components/Footer";
+import { buildSeoMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildSeoMetadata({
   title: "Privacy Policy | NextStop.ai",
   description: "How NextStop.ai handles account, billing, meeting, transcript, AI, and integration data.",
-};
+  path: "/privacy",
+});
 
 const sections = [
   {

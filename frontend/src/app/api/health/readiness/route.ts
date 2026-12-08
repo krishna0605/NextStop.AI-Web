@@ -10,6 +10,19 @@ import {
 export const runtime = "nodejs";
 
 type EvidenceSnapshot = Record<string, unknown> | null;
+type ReadinessStatus = "pass" | "warn" | "fail";
+type BlockerCategory =
+  | "owner_credentials"
+  | "deployment_runtime"
+  | "release_evidence"
+  | "code_config";
+type ReadinessCheck = {
+  name: string;
+  status: ReadinessStatus;
+  detail: string;
+  category: BlockerCategory;
+  ownerActionRequired?: boolean;
+};
 
 function asEvidenceSnapshot(value: unknown): EvidenceSnapshot {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
@@ -36,6 +49,61 @@ function isProductionObservabilityReady(snapshot: EvidenceSnapshot) {
   );
 }
 
+function getAiCoreMissingEnvNames(readiness: ReturnType<typeof getRuntimeReadiness>) {
+  const missing: string[] = [];
+
+  if (readiness.aiCoreMissing.apiUrl) {
+    missing.push("AI_CORE_API_URL");
+  }
+
+  if (readiness.aiCoreMissing.sharedSecret) {
+    missing.push("AI_CORE_SHARED_SECRET");
+  }
+
+  return missing;
+}
+
+function getAiWorkerFailureDetail(args: {
+  readiness: ReturnType<typeof getRuntimeReadiness>;
+  aiCoreHealth: Awaited<ReturnType<typeof loadAiCoreHealthSnapshot>>;
+}) {
+  const missing = getAiCoreMissingEnvNames(args.readiness);
+
+  if (args.readiness.aiPipelineMode !== "railway_remote") {
+    return "Inline fallback mode is active.";
+  }
+
+  if (missing.length > 0) {
+    return `${missing.join(" and ")} ${
+      missing.length === 1 ? "is" : "are"
+    } missing. Add the production AI core configuration outside code.`;
+  }
+
+  if (!args.aiCoreHealth?.ok) {
+    return "AI core health is unreachable or returned a non-OK response. Check the AI core deployment, URL, and network path.";
+  }
+
+  const payload = args.aiCoreHealth.payload;
+
+  if (!payload || typeof payload !== "object") {
+    return "AI core health response is invalid.";
+  }
+
+  if (payload.workerReady !== true) {
+    return "AI core worker is not ready.";
+  }
+
+  if (payload.directExecution !== true) {
+    return "AI core direct execution is disabled.";
+  }
+
+  if (payload.workerStale === true) {
+    return "AI core worker heartbeat is stale.";
+  }
+
+  return "Railway worker is healthy and executing jobs directly.";
+}
+
 export async function GET() {
   const readiness = getRuntimeReadiness();
   const missing = getMissingEnvSummary();
@@ -60,13 +128,15 @@ export async function GET() {
     readiness.transcriptStorageMode === "disabled"
       ? true
       : Boolean(cleanupStatus?.lastCleanupSuccessAt) && !cleanupStatus?.lastCleanupError;
-  const checks = [
+  const serviceChecks: ReadinessCheck[] = [
     {
       name: "Supabase public auth",
       status: readiness.supabaseConfigured ? "pass" : "fail",
       detail: readiness.supabaseConfigured
         ? "Public Supabase envs are configured."
         : "NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.",
+      category: "owner_credentials",
+      ownerActionRequired: !readiness.supabaseConfigured,
     },
     {
       name: "Supabase admin",
@@ -74,6 +144,8 @@ export async function GET() {
       detail: readiness.supabaseAdminConfigured
         ? "Server-side admin access is configured."
         : "SUPABASE_SERVICE_ROLE_KEY is missing.",
+      category: "owner_credentials",
+      ownerActionRequired: !readiness.supabaseAdminConfigured,
     },
     {
       name: "Google OAuth",
@@ -83,6 +155,8 @@ export async function GET() {
         : readiness.googleOauthConfigured
           ? "Google OAuth is available, but silent refresh is not configured."
           : "Google OAuth is not configured.",
+      category: "owner_credentials",
+      ownerActionRequired: !readiness.googleOauthConfigured,
     },
     {
       name: "Notion workspace broker",
@@ -90,6 +164,8 @@ export async function GET() {
       detail: readiness.notionOauthConfigured
         ? "Notion local OAuth broker is configured."
         : "Notion OAuth broker envs are incomplete.",
+      category: "owner_credentials",
+      ownerActionRequired: !readiness.notionOauthConfigured,
     },
     {
       name: "Razorpay",
@@ -97,6 +173,8 @@ export async function GET() {
       detail: readiness.razorpayConfigured
         ? "Billing credentials are configured."
         : "One or more Razorpay server credentials are missing.",
+      category: "owner_credentials",
+      ownerActionRequired: !readiness.razorpayConfigured,
     },
       {
         name: "Transcript policy",
@@ -110,6 +188,7 @@ export async function GET() {
           : readiness.transcriptDownloadsEnabled
             ? "Temporary transcript downloads are enabled."
             : "Memory transcript mode is configured, but downloads are blocked in this runtime.",
+      category: "code_config",
     },
     {
       name: "AI worker",
@@ -121,16 +200,9 @@ export async function GET() {
             : aiWorkerReady
               ? "pass"
               : "fail",
-      detail:
-        readiness.aiPipelineMode !== "railway_remote"
-          ? "Inline fallback mode is active."
-          : !readiness.aiCoreConfigured
-            ? "AI core URL or shared secret is missing."
-            : aiWorkerReady
-              ? "Railway worker is healthy and executing jobs directly."
-              : typeof aiCoreHealth?.payload?.error === "string"
-                ? aiCoreHealth.payload.error
-                : "Railway worker is not ready or direct execution is disabled.",
+      detail: getAiWorkerFailureDetail({ readiness, aiCoreHealth }),
+      category: !readiness.aiCoreConfigured ? "owner_credentials" : "deployment_runtime",
+      ownerActionRequired: readiness.aiPipelineMode === "railway_remote" && !readiness.aiCoreConfigured,
     },
     {
       name: "Retention cleanup",
@@ -143,12 +215,13 @@ export async function GET() {
             : typeof cleanupStatus?.lastCleanupError === "string"
               ? cleanupStatus.lastCleanupError
               : "Cleanup worker has not yet completed a successful retention run.",
+      category: "deployment_runtime",
     },
   ];
-  const blockingFailures = checks
+  const blockingFailures = serviceChecks
     .filter((check) => check.status === "fail")
-    .map((check) => ({ name: check.name, detail: check.detail }));
-  const warnings = checks
+    .map((check) => ({ name: check.name, detail: check.detail, category: check.category }));
+  const warnings = serviceChecks
     .filter((check) => check.status === "warn")
     .map((check) => ({ name: check.name, detail: check.detail }));
   const frontendVersion =
@@ -158,7 +231,7 @@ export async function GET() {
   const hostedVerification = asEvidenceSnapshot(aiCoreHealth?.payload?.hostedVerification);
   const launchCertification = asEvidenceSnapshot(aiCoreHealth?.payload?.launchCertification);
   const observability = asEvidenceSnapshot(aiCoreHealth?.payload?.observability);
-  const productionEvidenceChecks = isProductionRuntime()
+  const productionEvidenceChecks: ReadinessCheck[] = isProductionRuntime()
     ? [
         {
           name: "Hosted verification",
@@ -166,6 +239,7 @@ export async function GET() {
           detail: isHostedVerificationPassed(hostedVerification)
             ? "Hosted verification has passed for this runtime."
             : "Hosted verification is missing or has not passed.",
+          category: "release_evidence",
         },
         {
           name: "Launch certification",
@@ -173,6 +247,7 @@ export async function GET() {
           detail: isLaunchCertificationComplete(launchCertification)
             ? "Launch certification is complete."
             : "Launch certification is missing, pending, or incomplete.",
+          category: "release_evidence",
         },
         {
           name: "Production observability",
@@ -180,13 +255,30 @@ export async function GET() {
           detail: isProductionObservabilityReady(observability)
             ? "Production Sentry and OTLP observability are configured."
             : "Production observability proof is missing or incomplete.",
+          category: "release_evidence",
         },
       ]
     : [];
   const productionEvidenceFailures = productionEvidenceChecks
     .filter((check) => check.status === "fail")
-    .map((check) => ({ name: check.name, detail: check.detail }));
+    .map((check) => ({ name: check.name, detail: check.detail, category: check.category }));
   const allBlockingFailures = [...blockingFailures, ...productionEvidenceFailures];
+  const credentialBlockers = [...serviceChecks, ...productionEvidenceChecks]
+    .filter((check) => check.status === "fail" && check.category === "owner_credentials")
+    .map((check) => ({
+      name: check.name,
+      detail: check.detail,
+      ownerActionRequired: check.ownerActionRequired ?? true,
+    }));
+  const codeBlockers = [...serviceChecks, ...productionEvidenceChecks]
+    .filter((check) => check.status === "fail" && check.category === "code_config")
+    .map((check) => ({ name: check.name, detail: check.detail }));
+  const deploymentBlockers = [...serviceChecks, ...productionEvidenceChecks]
+    .filter((check) => check.status === "fail" && check.category === "deployment_runtime")
+    .map((check) => ({ name: check.name, detail: check.detail }));
+  const releaseEvidenceBlockers = productionEvidenceChecks
+    .filter((check) => check.status === "fail")
+    .map((check) => ({ name: check.name, detail: check.detail }));
   const launchDecision =
     allBlockingFailures.length > 0 ? "blocked" : warnings.length > 0 ? "degraded" : "ready";
 
@@ -206,8 +298,13 @@ export async function GET() {
       hostedVerification,
       launchCertification,
       missing,
-      checks,
+      checks: serviceChecks,
+      serviceChecks,
       blockingFailures: allBlockingFailures,
+      credentialBlockers,
+      codeBlockers,
+      deploymentBlockers,
+      releaseEvidenceBlockers,
       warnings,
       productionEvidenceChecks,
       launchDecision,

@@ -4,7 +4,11 @@ import { POST as finalizeMeeting } from "@/app/api/workspace/meetings/[meetingId
 import { POST as processMeeting } from "@/app/api/workspace/meetings/[meetingId]/process/route";
 import { POST as uploadUrl } from "@/app/api/workspace/meetings/[meetingId]/upload-url/route";
 import { POST as startMeeting } from "@/app/api/workspace/meetings/start/route";
-import { createMeetingAudioUploadTarget, queueMeetingProcessing } from "@/lib/ai-pipeline";
+import {
+  createMeetingAudioUploadTarget,
+  queueMeetingProcessing,
+  uploadAudioAssetThroughServer,
+} from "@/lib/ai-pipeline";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase-admin";
 import { createClient } from "@/lib/supabase-server";
@@ -234,6 +238,42 @@ describe("workspace critical route guardrails", () => {
       captureSessionId: "capture_123",
     });
     expect(queueMeetingProcessing).not.toHaveBeenCalled();
+  });
+
+  it("rejects multipart meeting uploads above the route size limit before upload", async () => {
+    const response = await finalizeMeeting(
+      new Request("https://nextstop.ai/api/workspace/test", {
+        method: "POST",
+        headers: {
+          "content-type": "multipart/form-data; boundary=test",
+          "content-length": String(51 * 1024 * 1024),
+        },
+        body: "--test--",
+      }),
+      params()
+    );
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({
+      error: "Audio upload exceeds the 50MB limit.",
+      code: "upload_too_large",
+    });
+    expect(uploadAudioAssetThroughServer).not.toHaveBeenCalled();
+    expect(queueMeetingProcessing).not.toHaveBeenCalled();
+  });
+
+  it("returns a generic error when meeting processing queueing fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(queueMeetingProcessing).mockRejectedValueOnce(
+      new Error("supabase storage private detail")
+    );
+
+    const response = await processMeeting(request({ sourceText: "notes" }), params());
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: "Unable to queue AI processing for this meeting.",
+    });
   });
 
   it("surfaces cancel conflicts without masking the cause", async () => {
